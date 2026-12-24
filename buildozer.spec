@@ -1,0 +1,22 @@
+[app]
+title = MediaMaster
+package.name = mediamaster
+package.domain = com.thaddeustech
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas,ttf,json,txt,bin
+source.exclude_dirs = tests,termux,.git,bin,.buildozer,__pycache__,.github
+version = 1.0.0
+requirements = python3,kivy,plyer,filetype,docutils,pygments
+orientation = portrait
+fullscreen = 0
+
+android.api = 34
+android.minapi = 24
+android.ndk = 25b
+android.archs = arm64-v8a
+android.allow_backup = True
+android.add_assets = assets
+
+[buildozer]
+log_level = 2
+warn_on_root = 1

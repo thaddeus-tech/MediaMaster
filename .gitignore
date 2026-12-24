@@ -1,4 +1,6 @@
 __pycache__/
 *.pyc
+.bin/
+bin/
+.buildozer/
 MediaMaster_Output/
-.venv/
