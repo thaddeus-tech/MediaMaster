@@ -26,15 +26,32 @@ jobs:
           python -m pip install --upgrade pip
           pip install buildozer cython==0.29.36
 
-      - name: Preinstall stable build-tools
+      - name: Preinstall SDK tools for Buildozer
         run: |
           SDK=$HOME/.buildozer/android/platform/android-sdk
-          mkdir -p $SDK
-          SDKMGR=$(command -v sdkmanager || echo /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager)
-          yes | $SDKMGR --sdk_root=$SDK "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
+          mkdir -p "$SDK"
+          rm -rf "$SDK/tools"
+          SDKMGR=$(command -v sdkmanager || true)
+          if [ -z "$SDKMGR" ]; then
+            for p in /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"; do
+              if [ -x "$p" ]; then SDKMGR="$p"; break; fi
+            done
+          fi
+          echo "sdkmanager: $SDKMGR"
+          CMDROOT=$(cd "$(dirname "$SDKMGR")/.." && pwd)
+          ln -sfn "$CMDROOT" "$SDK/tools"
+          ls -l "$SDK/tools/bin/sdkmanager"
+          yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null || true
+          yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
 
       - name: Build APK
-        run: buildozer -v android debug
+        run: |
+          if [ -d /usr/lib/jvm/java-17-openjdk-amd64 ]; then
+            export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+            export PATH=$JAVA_HOME/bin:$PATH
+          fi
+          java -version
+          buildozer -v android debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
