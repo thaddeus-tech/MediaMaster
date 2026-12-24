@@ -20,7 +20,7 @@ from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
-from kivy.utils import get_color_from_hex
+from kivy.utils import get_color_from_hex, platform
 
 from core.converter import FORMATS, engine_ready, convert_file, extract_audio, m4a_to_mp3
 
@@ -37,25 +37,19 @@ PHONE_STORAGE = "/storage/emulated/0"
 
 
 def request_android_permissions():
+    if platform != "android":
+        return
     try:
         from android.permissions import request_permissions, Permission
-        perms = []
-        for name in (
-            "READ_EXTERNAL_STORAGE",
-            "WRITE_EXTERNAL_STORAGE",
-        ):
+        perms = [
+            Permission.READ_EXTERNAL_STORAGE,
+            Permission.WRITE_EXTERNAL_STORAGE,
+        ]
+        for name in ("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO"):
             p = getattr(Permission, name, None)
             if p:
                 perms.append(p)
-        for name in (
-            "READ_MEDIA_IMAGES",
-            "READ_MEDIA_VIDEO",
-            "READ_MEDIA_AUDIO",
-        ):
-            p = getattr(Permission, name, None)
-            perms.append(p if p else "android.permission." + name)
-        perms = list(dict.fromkeys(perms))
-        request_permissions(perms)
+        request_permissions(list(dict.fromkeys(perms)))
     except Exception:
         pass
 
@@ -188,7 +182,7 @@ class MediaMasterUI(BoxLayout):
             self.status_label.text = "FFmpeg READY  •  Shared core engine"
             self.status_label.color = GREEN
         else:
-            self.status_label.text = "FFmpeg MISSING  •  Bundle assets/bin/ffmpeg"
+            self.status_label.text = "FFmpeg MISSING  •  Bundle libffmpeg.so"
             self.status_label.color = RED
 
     def on_mode_change(self, spinner, text):
