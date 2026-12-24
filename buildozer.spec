@@ -23,3 +23,4 @@ android.add_assets = assets
 [buildozer]
 log_level = 2
 warn_on_root = 1
+p4a.local_recipes = p4a-recipes
