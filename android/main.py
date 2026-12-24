@@ -33,6 +33,32 @@ CARD = get_color_from_hex("#141A22")
 WHITE = get_color_from_hex("#F5F7FA")
 MUTED = get_color_from_hex("#8A94A6")
 
+PHONE_STORAGE = "/storage/emulated/0"
+
+
+def request_android_permissions():
+    try:
+        from android.permissions import request_permissions, Permission
+        perms = []
+        for name in (
+            "READ_EXTERNAL_STORAGE",
+            "WRITE_EXTERNAL_STORAGE",
+        ):
+            p = getattr(Permission, name, None)
+            if p:
+                perms.append(p)
+        for name in (
+            "READ_MEDIA_IMAGES",
+            "READ_MEDIA_VIDEO",
+            "READ_MEDIA_AUDIO",
+        ):
+            p = getattr(Permission, name, None)
+            perms.append(p if p else "android.permission." + name)
+        perms = list(dict.fromkeys(perms))
+        request_permissions(perms)
+    except Exception:
+        pass
+
 
 def ensure_bundled_ffmpeg(app):
     try:
@@ -141,7 +167,6 @@ class MediaMasterUI(BoxLayout):
         self.log.bind(size=lambda *a: setattr(self.log, "text_size", (self.log.width, None)))
         self.add_widget(self.log)
 
-        # Do not block startup — check FFmpeg shortly after UI appears
         Clock.schedule_once(lambda dt: self.refresh_engine_status_async(), 0.5)
 
     def refresh_engine_status_async(self):
@@ -174,7 +199,8 @@ class MediaMasterUI(BoxLayout):
             self.format_spinner.disabled = False
 
     def open_file_picker(self, *args):
-        chooser = FileChooserListView(path=str(Path.home()))
+        start = PHONE_STORAGE if os.path.isdir(PHONE_STORAGE) else str(Path.home())
+        chooser = FileChooserListView(path=start)
         box = BoxLayout(orientation="vertical")
         box.add_widget(chooser)
         btn_row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
@@ -268,6 +294,7 @@ class MediaMasterApp(App):
 
     def build(self):
         Window.clearcolor = DARK
+        request_android_permissions()
         ensure_bundled_ffmpeg(self)
         ui = MediaMasterUI()
         ui.user_data_dir = self.user_data_dir
