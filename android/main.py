@@ -1,12 +1,15 @@
-import os, sys, shutil
+import os
+import sys
+import shutil
+import threading
 from pathlib import Path
 
-# Make core importable when running from android/ or APK
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kivy.app import App
+from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -30,25 +33,27 @@ CARD = get_color_from_hex("#141A22")
 WHITE = get_color_from_hex("#F5F7FA")
 MUTED = get_color_from_hex("#8A94A6")
 
-Window.clearcolor = DARK
 
 def ensure_bundled_ffmpeg(app):
-    """Copy bundled ffmpeg from APK assets to writable dir and chmod +x."""
-    dest_dir = Path(app.user_data_dir) / "bin"
-    dest_bin = dest_dir / "ffmpeg"
-    if dest_bin.is_file() and os.access(dest_bin, os.X_OK):
-        return
-    src = Path(app.directory) / "assets" / "bin" / "ffmpeg"
-    if src.is_file():
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dest_bin)
-        os.chmod(dest_bin, 0o755)
+    try:
+        dest_dir = Path(app.user_data_dir) / "bin"
+        dest_bin = dest_dir / "ffmpeg"
+        if dest_bin.is_file() and os.access(dest_bin, os.X_OK):
+            return
+        src = Path(app.directory) / "assets" / "bin" / "ffmpeg"
+        if src.is_file():
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest_bin)
+            os.chmod(dest_bin, 0o755)
+    except Exception:
+        pass
+
 
 class MediaMasterUI(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(orientation="vertical", padding=dp(14), spacing=dp(10), **kwargs)
+        self.user_data_dir = None
 
-        # Header
         self.add_widget(Label(
             text="MEDIA MASTER",
             font_size=dp(30),
@@ -57,6 +62,7 @@ class MediaMasterUI(BoxLayout):
             size_hint_y=None,
             height=dp(46),
         ))
+
         self.status_label = Label(
             text="Checking FFmpeg engine...",
             color=CYAN,
@@ -66,7 +72,6 @@ class MediaMasterUI(BoxLayout):
         )
         self.add_widget(self.status_label)
 
-        # Mode selector
         self.mode = Spinner(
             text="Convert Media",
             values=("Convert Media", "Extract Audio", "Compress Media", "M4A to MP3", "Batch Folder"),
@@ -78,7 +83,6 @@ class MediaMasterUI(BoxLayout):
         self.mode.bind(text=self.on_mode_change)
         self.add_widget(self.mode)
 
-        # Input path row
         row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
         self.path_input = TextInput(
             hint_text="Source file or folder path",
@@ -100,7 +104,6 @@ class MediaMasterUI(BoxLayout):
         row.add_widget(browse_btn)
         self.add_widget(row)
 
-        # Format selector
         self.format_spinner = Spinner(
             text="mp4",
             values=FORMATS,
@@ -111,14 +114,12 @@ class MediaMasterUI(BoxLayout):
         )
         self.add_widget(self.format_spinner)
 
-        # Compress toggle
         opt_row = BoxLayout(size_hint_y=None, height=dp(34), spacing=dp(8))
         self.compress_check = CheckBox(active=False, color=GOLD)
         opt_row.add_widget(self.compress_check)
         opt_row.add_widget(Label(text="Compress output", color=MUTED, halign="left"))
         self.add_widget(opt_row)
 
-        # Run button
         self.run_btn = Button(
             text="RUN",
             font_size=dp(18),
@@ -131,32 +132,42 @@ class MediaMasterUI(BoxLayout):
         self.run_btn.bind(on_release=self.run_job)
         self.add_widget(self.run_btn)
 
-        # Result log
         self.log = Label(
             text="Ready.",
             color=WHITE,
             valign="top",
             halign="left",
-            text_size=(None, None),
         )
         self.log.bind(size=lambda *a: setattr(self.log, "text_size", (self.log.width, None)))
         self.add_widget(self.log)
 
-        self.refresh_engine_status()
+        # Do not block startup — check FFmpeg shortly after UI appears
+        Clock.schedule_once(lambda dt: self.refresh_engine_status_async(), 0.5)
 
-    def refresh_engine_status(self):
-        if engine_ready():
+    def refresh_engine_status_async(self):
+        self.status_label.text = "Checking FFmpeg engine..."
+        self.status_label.color = CYAN
+
+        def worker():
+            ready = False
+            try:
+                ready = engine_ready()
+            except Exception:
+                ready = False
+            Clock.schedule_once(lambda dt: self._apply_engine_status(ready), 0)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_engine_status(self, ready):
+        if ready:
             self.status_label.text = "FFmpeg READY  •  Shared core engine"
             self.status_label.color = GREEN
         else:
-            self.status_label.text = "FFmpeg MISSING  •  Install pkg install ffmpeg (Termux) or bundle APK binary"
+            self.status_label.text = "FFmpeg MISSING  •  Bundle assets/bin/ffmpeg"
             self.status_label.color = RED
 
     def on_mode_change(self, spinner, text):
-        if text == "Extract Audio":
-            self.format_spinner.text = "mp3"
-            self.format_spinner.disabled = True
-        elif text == "M4A to MP3":
+        if text in ("Extract Audio", "M4A to MP3"):
             self.format_spinner.text = "mp3"
             self.format_spinner.disabled = True
         else:
@@ -183,3 +194,85 @@ class MediaMasterUI(BoxLayout):
         select_btn.bind(on_release=do_select)
         cancel_btn.bind(on_release=lambda *_: popup.dismiss())
         popup.open()
+
+    def run_job(self, *args):
+        src = Path(self.path_input.text.strip()).expanduser()
+
+        base = Path(self.user_data_dir) if self.user_data_dir else Path.home()
+        out_dir = base / "MediaMaster_Output"
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        except Exception as e:
+            self.log.text = f"ERROR\nCannot create output folder:\n{e}"
+            return
+
+        mode = self.mode.text
+        ext = self.format_spinner.text.strip().lower()
+
+        try:
+            if not str(self.path_input.text.strip()):
+                raise ValueError("Please choose a source path.")
+            if not src.exists():
+                raise FileNotFoundError(f"Path not found: {src}")
+
+            self.run_btn.disabled = True
+            self.log.text = f"Running: {mode}..."
+
+            def worker():
+                try:
+                    if mode == "Extract Audio":
+                        dest = out_dir / f"{src.stem}.mp3"
+                        result = extract_audio(src, dest)
+                        msg = f"SUCCESS\nSaved: {result}"
+                    elif mode == "M4A to MP3":
+                        dest = out_dir / f"{src.stem}.mp3"
+                        result = m4a_to_mp3(src, dest)
+                        msg = f"SUCCESS\nSaved: {result}"
+                    elif mode == "Compress Media":
+                        dest = out_dir / f"{src.stem}_compressed{src.suffix}"
+                        result = convert_file(src, dest, compress=True)
+                        msg = f"SUCCESS\nSaved: {result}"
+                    elif mode == "Batch Folder":
+                        if not src.is_dir():
+                            raise NotADirectoryError("Batch mode needs a folder path.")
+                        files = [f for f in src.iterdir() if f.is_file()]
+                        count = 0
+                        for f in files:
+                            dest = out_dir / f"{f.stem}.{ext}"
+                            try:
+                                convert_file(f, dest, compress=self.compress_check.active)
+                                count += 1
+                            except Exception:
+                                pass
+                        msg = f"Batch finished: {count}/{len(files)} files\nOutput: {out_dir}"
+                    else:
+                        dest = out_dir / f"{src.stem}.{ext}"
+                        result = convert_file(src, dest, compress=self.compress_check.active)
+                        msg = f"SUCCESS\nSaved: {result}"
+                except Exception as e:
+                    msg = f"ERROR\n{e}"
+                Clock.schedule_once(lambda dt: self._finish_job(msg), 0)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        except Exception as e:
+            self.log.text = f"ERROR\n{e}"
+
+    def _finish_job(self, msg):
+        self.log.text = msg
+        self.run_btn.disabled = False
+
+
+class MediaMasterApp(App):
+    title = "MediaMaster"
+
+    def build(self):
+        Window.clearcolor = DARK
+        ensure_bundled_ffmpeg(self)
+        ui = MediaMasterUI()
+        ui.user_data_dir = self.user_data_dir
+        return ui
+
+
+if __name__ == "__main__":
+    MediaMasterApp().run()
