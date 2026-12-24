@@ -19,8 +19,8 @@ android.ndk = 25b
 android.archs = arm64-v8a
 android.allow_backup = True
 android.add_assets = assets
+p4a.local_recipes = p4a-recipes
 
 [buildozer]
 log_level = 2
 warn_on_root = 1
-p4a.local_recipes = p4a-recipes
