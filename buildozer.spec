@@ -1,4 +1,5 @@
 [app]
+p4a.branch = develop
 title = MediaMaster
 package.name = mediamaster
 package.domain = com.thaddeustech
@@ -6,7 +7,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,json,txt,bin
 source.exclude_dirs = tests,termux,.git,bin,.buildozer,__pycache__,.github
 version = 1.0.0
-requirements = python3,kivy,plyer,filetype,docutils,pygments
+requirements = python3,kivy,plyer,filetype,docutils,pygments,charset-normalizer==3.4.4,requests==2.32.5
 orientation = portrait
 fullscreen = 0
 
